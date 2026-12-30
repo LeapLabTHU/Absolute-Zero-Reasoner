@@ -20,7 +20,7 @@ from absolute_zero_reasoner.rewards.code_reward import (
     parse_code_input_output,
     parse_inputs_message,
     parse_code_function,
-    ast_edit_distance,
+    cached_ast_edit_distance,
     get_code_complexity_reward,
     get_halstead_reward,
     get_type_counts_reward,
@@ -836,8 +836,13 @@ class CodeIORewardManager():
                 raise ValueError(f"Invalid problem type: {problem_type}")
             for data_dict in data_dicts:
                 rewards[data_dict['uid']]['complexity'] = get_code_complexity_reward(data_dict['answer'][code_key]) if 'answer' in data_dict else 0.0
+            # Each proposal is compared with several references in this batch.
+            distance = cached_ast_edit_distance()
             for data_dict in data_dicts:
-                rewards[data_dict['uid']]['mean_edit_distance'] = np.mean([ast_edit_distance(data_dict['answer'][code_key], ref) for ref in data_dict[reference_key]]) if 'answer' in data_dict else 0.0
+                rewards[data_dict['uid']]['mean_edit_distance'] = (
+                    np.mean([distance(data_dict['answer'][code_key], ref) for ref in data_dict[reference_key]])
+                    if 'answer' in data_dict else 0.0
+                )
             for data_dict in data_dicts:
                 rewards[data_dict['uid']]['halstead'] = get_halstead_reward(data_dict['answer'][code_key]) if 'answer' in data_dict else 0.0
             for data_dict in data_dicts:
