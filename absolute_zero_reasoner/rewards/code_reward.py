@@ -6,8 +6,12 @@ import re
 import json
 from typing import Dict, Any, List, Tuple
 import ast
-import difflib
-import json
+from functools import lru_cache, partial
+
+try:
+    from cdifflib import CSequenceMatcher as SequenceMatcher
+except ImportError:
+    from difflib import SequenceMatcher
 
 from complexipy import code_complexity
 import black
@@ -140,39 +144,26 @@ def ast_to_dict(node: ast.AST) -> Dict[str, Any]:
         return {"value": str(node)}
 
 
-def ast_edit_distance(code1: str, code2: str) -> float:
-    """
-    Calculate the edit distance between two Abstract Syntax Trees.
-    
-    Args:
-        ast1: First AST
-        ast2: Second AST
-        
-    Returns:
-        A float value representing the normalized edit distance (0.0 = identical, 1.0 = completely different)
-    """
+def _serialize_ast(code: str) -> str:
+    tree = parse_to_ast(format_python_code(code))
+    return json.dumps(ast_to_dict(tree), sort_keys=True, indent=2)
+
+
+def ast_edit_distance(code1: str, code2: str, *, serialize=_serialize_ast) -> float:
+    """Compare serialized ASTs in the supplied order using the default autojunk heuristic."""
     try:
-        ast1 = parse_to_ast(format_python_code(code1))
-        ast2 = parse_to_ast(format_python_code(code2))
-
-        # Convert ASTs to dictionary representation
-        dict1 = ast_to_dict(ast1)
-        dict2 = ast_to_dict(ast2)
-        
-        # Convert to strings for difflib comparison
-        str1 = json.dumps(dict1, sort_keys=True, indent=2)
-        str2 = json.dumps(dict2, sort_keys=True, indent=2)
-        
-        # Calculate similarity ratio using difflib
-        similarity = difflib.SequenceMatcher(None, str1, str2).ratio()
-        
-        # Convert similarity to distance (1.0 - similarity)
-        distance = 1.0 - similarity
-
-        return distance
+        str1 = serialize(code1)
+        str2 = serialize(code2)
+        return 1.0 - SequenceMatcher(None, str1, str2).ratio()
     except Exception as e:
         print(f"Error in ast_edit_distance: {e}")
         return 0.0
+
+
+def cached_ast_edit_distance():
+    """Create a bounded serialization cache for one batch of proposals and references."""
+    serialize = lru_cache(maxsize=128)(_serialize_ast)
+    return partial(ast_edit_distance, serialize=serialize)
 
 
 def ast_edit_operations(ast1: ast.AST, ast2: ast.AST) -> List[Dict[str, Any]]:
